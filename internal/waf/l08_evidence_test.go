@@ -43,6 +43,60 @@ func l08Conf(t *testing.T) string {
 	return string(b)
 }
 
+// l08LegacyConf 返回第 08 集当时的规则文件快照。
+//
+// 第 09 集把四处缺陷修进仓库后，rules/coraza.conf 已不是原貌；本集的实验
+// 记录的是「修之前」，必须拿老文本才能复现。这里把四处修复逆向还原，
+// 每处都断言命中，避免规则文件改版后 legacy 静默失效、实验变成自欺。
+func l08LegacyConf(t *testing.T) string {
+	t.Helper()
+	s := l08Conf(t)
+
+	// 1) 空 UA：删掉新增的存在性规则 900031（含其上一行续行符开头）
+	lines := strings.Split(s, "\n")
+	keep := lines[:0]
+	for _, ln := range lines {
+		if strings.Contains(ln, "id:900031") {
+			if n := len(keep); n > 0 && strings.HasPrefix(strings.TrimSpace(keep[n-1]), "SecRule ") {
+				keep = keep[:n-1]
+			}
+			continue
+		}
+		keep = append(keep, ln)
+	}
+	s = strings.Join(keep, "\n")
+
+	// 2) 空 UA：存在性判定改回「值为空」判定
+	const oldUA = `REQUEST_HEADERS:User-Agent "@rx ^$"`
+	if !strings.Contains(s, `&REQUEST_HEADERS:User-Agent "@eq 0"`) {
+		t.Fatalf("legacy 还原失败：找不到 UA 存在性规则")
+	}
+	s = strings.Replace(s, `&REQUEST_HEADERS:User-Agent "@eq 0"`, oldUA, 1)
+
+	// 3) 请求体检测关掉
+	if !strings.Contains(s, "SecRequestBodyAccess On") {
+		t.Fatalf("legacy 还原失败：找不到 SecRequestBodyAccess On")
+	}
+	s = strings.Replace(s, "SecRequestBodyAccess On", "SecRequestBodyAccess Off", 1)
+
+	// 4) 参数类规则相位退回 phase:1
+	for _, id := range []string{"920001", "920002", "920003"} {
+		from := "id:" + id + ",phase:2,"
+		if !strings.Contains(s, from) {
+			t.Fatalf("legacy 还原失败：找不到 %q", from)
+		}
+		s = strings.Replace(s, from, "id:"+id+",phase:1,", 1)
+	}
+
+	// 5) 穿越正则还原成双层转义
+	const fixedRx = `@rx (\.\./|\.\.\\`
+	const legacyRx = `@rx (\\.\\./|\\.\\.\\\\`
+	if !strings.Contains(s, fixedRx) {
+		t.Fatalf("legacy 还原失败：找不到穿越正则")
+	}
+	return strings.Replace(s, fixedRx, legacyRx, 1)
+}
+
 // l08Mode 把规则文本的引擎开关换成指定模式（幂等：On→DetectionOnly→On 可往返）
 var l08EngineRe = regexp.MustCompile(`SecRuleEngine\s+(On|Off|DetectionOnly)`)
 
@@ -157,7 +211,7 @@ func l08Payloads() []l08Payload {
 // ------------------------------------------------------------------ 实验 1：规则清点
 
 func TestL08Inventory(t *testing.T) {
-	conf := l08Conf(t)
+	conf := l08LegacyConf(t)
 	base := 0
 	for _, ln := range strings.Split(conf, "\n") {
 		if strings.HasPrefix(strings.TrimSpace(ln), "SecRule ") {
@@ -423,7 +477,7 @@ func TestL08HotSwap(t *testing.T) {
 // ------------------------------------------------------------------ 实验 7：请求体盲区
 
 func TestL08BodyBlind(t *testing.T) {
-	conf := l08Conf(t)
+	conf := l08LegacyConf(t)
 	wr := l08DefaultRules()
 	st := l08NewStack(t, l08Mode(conf, "On"), wr)
 
@@ -450,11 +504,17 @@ func TestL08EscapeRx(t *testing.T) {
 	}
 	wr.Normalize()
 	out := BuildRules(wr)
-	for _, want := range []string{`admin\.php`, `/etc/passwd`, `a\+b`} {
+	// 第 09 集起前导斜杠被归一化（模板已带 "^/"），所以 "/etc/passwd"
+	// 在规则里应表现为 "etc/passwd"，不再出现 "^/(/etc…"。
+	for _, want := range []string{`admin\.php`, `etc/passwd`, `a\+b`} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("scanner_path 应转义为 %q，实际输出:\n%s", want, out)
 		}
 	}
+	if strings.Contains(out, `^/(/`) {
+		t.Fatalf("前导斜杠归一化失败，仍生成双斜杠分支:\n%s", out)
+	}
+	t.Logf("escape_rx leading_slash_normalized=true")
 	t.Logf("escape_rx scanner_path_ok=true custom_meta_kept=%v",
 		strings.Contains(out, `\(\.\*\)`))
 	// 空串剔除
@@ -494,31 +554,38 @@ func b2i(b bool) int {
 // 全部带前导斜杠，拼起来就是 "^/(/phpmyadmin|...)" —— 实际只匹配 "//phpmyadmin"。
 // 结果是「规则在跑、日志不报错、就是不拦」。
 func TestL08ScannerPathBug(t *testing.T) {
-	conf := l08Conf(t)
+	conf := l08Mode(l08LegacyConf(t), "On")
 
-	// A) 默认配置（默认值全部带前导斜杠）
-	def := l08DefaultRules()
-	t.Logf("scannerpath default_value=%v", def.ScannerPaths)
-	dyn := strings.Split(BuildRules(def), "\n")
-	for i, ln := range dyn {
-		if strings.Contains(ln, "id:910002") && i > 0 {
-			t.Logf("scannerpath generated_rule=%s", strings.TrimSpace(dyn[i-1]))
+	// 修复前的规则文本：模板 "^/(%s)" 撞上 Normalize 给的带前导斜杠默认值，
+	// 拼成 "^/(/developmentserver|/phpmyadmin|…)" —— 只认 "//phpmyadmin"。
+	legacyDyn := `SecRule REQUEST_URI "@rx (?i)^/(/developmentserver|/phpmyadmin|/wp-admin|/xmlrpc|/\.env|/\.git|/manager|/actuator)" "id:910002,phase:1,drop,log,auditlog,msg:'Scanner path'"`
+	t.Logf("scannerpath legacy_rule=%s", legacyDyn)
+
+	_, idsOld := l08HitCount(t, conf+"\n"+legacyDyn+"\n", "/phpmyadmin/index.php")
+	t.Logf("scannerpath legacy(VULN) hits=%v", idsOld)
+
+	// 修复后：生产 BuildRules，前导斜杠已归一化
+	fixedDyn := BuildRules(l08DefaultRules())
+	for _, ln := range strings.Split(fixedDyn, "\n") {
+		if strings.Contains(ln, "910002") {
+			// 规则体在下一行，上一行是 @rx 本体
+		}
+		if strings.Contains(ln, "@rx (?i)^/(developmentserver") {
+			t.Logf("scannerpath fixed_rule=%s", strings.TrimSpace(ln))
 		}
 	}
-	stDef := l08NewStack(t, l08Mode(conf, "On"), def)
-	codeDef, reachedDef, _ := stDef.do("/phpmyadmin/index.php", "Mozilla/5.0", "")
-	t.Logf("scannerpath default status=%d reached_upstream=%v", codeDef, reachedDef)
+	_, idsNew := l08HitCount(t, conf+"\n"+fixedDyn+"\n", "/phpmyadmin/index.php")
+	t.Logf("scannerpath fixed(OK)   hits=%v", idsNew)
 
-	// B) 去掉前导斜杠后同一条请求
-	clean := &config.WAFRulesConfig{BlockScriptUA: false, ScannerPaths: []string{"phpmyadmin", "wp-admin"}}
-	clean.Normalize()
-	stClean := l08NewStack(t, l08Mode(conf, "On"), clean)
-	codeClean, reachedClean, _ := stClean.do("/phpmyadmin/index.php", "Mozilla/5.0", "")
-	t.Logf("scannerpath clean   status=%d reached_upstream=%v", codeClean, reachedClean)
-
-	if codeDef == codeClean {
-		t.Fatalf("默认配置与干净配置结果相同（都是 %d），bug 未被复现", codeDef)
+	if len(idsOld) != 0 {
+		t.Fatalf("修复前本应漏过 /phpmyadmin，实测命中 %v —— 复现前提失效", idsOld)
 	}
+	if len(idsNew) == 0 {
+		t.Fatalf("修复后仍未命中 /phpmyadmin，归一化无效")
+	}
+	// 双斜杠仍应命中（归一化不该把双斜杠语义也一起改掉）
+	_, idsDbl := l08HitCount(t, conf+"\n"+legacyDyn+"\n", "//phpmyadmin/index.php")
+	t.Logf("scannerpath double_slash(VULN) hits=%v", idsDbl)
 }
 
 // ------------------------------------------------------------------ 实验 11：空 UA 规则的三种形态
@@ -661,7 +728,7 @@ func l08HitCount(t *testing.T, rulesText, path string) (int, []string) {
 }
 
 func TestL08RegexDoubleEscape(t *testing.T) {
-	conf := l08Mode(l08Conf(t), "On")
+	conf := l08Mode(l08LegacyConf(t), "On")
 
 	// 原始 920004 那一行原样打出来（看反斜杠层数）
 	for _, ln := range strings.Split(conf, "\n") {

@@ -89,7 +89,10 @@ func BuildRules(c *config.WAFRulesConfig) string {
 	if paths := nonBlank(c.ScannerPaths); len(paths) > 0 {
 		escaped := make([]string, len(paths))
 		for i, p := range paths {
-			escaped[i] = escapeRx(p)
+			// 归一化前导斜杠：模板已经写了 "^/"，配置项若再带 "/" 会拼成
+			// "^/(/phpmyadmin|...)"，只匹配 "//phpmyadmin" 这种双斜杠地址，
+			// 正常访问 "/phpmyadmin" 反而漏过（F14 修复）。
+			escaped[i] = escapeRx(strings.TrimPrefix(strings.TrimSpace(p), "/"))
 		}
 		b.WriteString(fmt.Sprintf("SecRule REQUEST_URI \"@rx (?i)^/(%s)\" \\\n    \"id:910002,phase:1,drop,log,auditlog,msg:'Scanner path'\"\n\n",
 			strings.Join(escaped, "|")))

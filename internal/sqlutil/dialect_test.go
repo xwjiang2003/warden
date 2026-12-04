@@ -1,7 +1,6 @@
 package sqlutil
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -26,10 +25,14 @@ func TestPlaceholdersSQLiteMySQL(t *testing.T) {
 }
 
 // TestUpsertSQLite MySQL 校验两方言语句生成（MySQL 列名反引号引用保留字）。
+// sqlite 必须是标准 ON CONFLICT DO UPDATE：INSERT OR REPLACE 会「删行再插」，
+// 未列出的列被重置为默认值（第 10 集实测 note/hits 双双丢失）。
 func TestUpsertSQLiteMySQL(t *testing.T) {
 	sqlite := DialectFor("sqlite").Upsert("rules", []string{"key", "data", "updated_at"}, []string{"key"})
-	if !strings.HasPrefix(sqlite, "INSERT OR REPLACE INTO rules (key, data, updated_at)") {
-		t.Fatalf("sqlite Upsert 应为 INSERT OR REPLACE: %s", sqlite)
+	wantSQLite := "INSERT INTO rules (key, data, updated_at) VALUES (?, ?, ?) " +
+		"ON CONFLICT (key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"
+	if sqlite != wantSQLite {
+		t.Fatalf("sqlite Upsert 错误:\n got=%s\nwant=%s", sqlite, wantSQLite)
 	}
 	mysql := DialectFor("mysql").Upsert("rules", []string{"key", "data", "updated_at"}, []string{"key"})
 	wantMySQL := "INSERT INTO rules (`key`, `data`, `updated_at`) VALUES (?, ?, ?) " +
@@ -61,7 +64,7 @@ func TestPlaceholdersSkipsQuoted(t *testing.T) {
 func TestUpsertPostgres(t *testing.T) {
 	d := DialectFor("postgres")
 	got := d.Upsert("rules", []string{"key", "data", "updated_at"}, []string{"key"})
-	want := "INSERT INTO rules (key, data, updated_at) VALUES ($1, $2, $3) ON CONFLICT (key) DO UPDATE SET data=EXCLUDED.data, updated_at=EXCLUDED.updated_at"
+	want := "INSERT INTO rules (key, data, updated_at) VALUES ($1, $2, $3) ON CONFLICT (key) DO UPDATE SET data=excluded.data, updated_at=excluded.updated_at"
 	if got != want {
 		t.Fatalf("PG Upsert 生成错误:\n got=%s\nwant=%s", got, want)
 	}
@@ -85,7 +88,8 @@ func TestSubstrExpr(t *testing.T) {
 }
 
 // TestCreateIndex 校验索引 DDL：MySQL 无 IF NOT EXISTS 且 TEXT 列需前缀长度。
-func TestCreateIndex(t *testing.T) {	if got := DialectFor("mysql").CreateIndex("idx_x", "t", "c"); got != "CREATE INDEX idx_x ON t(c(64))" {
+func TestCreateIndex(t *testing.T) {
+	if got := DialectFor("mysql").CreateIndex("idx_x", "t", "c"); got != "CREATE INDEX idx_x ON t(c(64))" {
 		t.Fatalf("mysql CreateIndex 错误: %s", got)
 	}
 	for _, driver := range []string{"sqlite", "postgres", ""} {

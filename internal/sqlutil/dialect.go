@@ -85,54 +85,67 @@ func (d Dialect) SubstrExpr(col string, n int) string {
 }
 
 // Upsert 生成方言 UPSERT 语句：
-//   - sqlite: INSERT OR REPLACE INTO t (cols) VALUES (?,...)
-//   - mysql:  INSERT INTO t (cols) VALUES (?,...) ON DUPLICATE KEY UPDATE 非键列=VALUES(非键列)
+//   - sqlite:   INSERT INTO t (cols) VALUES (?,...) ON CONFLICT (keys)
+//     DO UPDATE SET col=excluded.col,...（真更新，不删行）
+//   - mysql:    INSERT INTO t (cols) VALUES (?,...) ON DUPLICATE KEY UPDATE 非键列=VALUES(非键列)
 //   - postgres: INSERT INTO t (cols) VALUES ($1,...) ON CONFLICT (keys)
 //     DO UPDATE SET col=EXCLUDED.col,...（keyCols 之外的列全部更新）
+//
 // 列名统一经 Quote 处理（MySQL 保留字如 key 需反引号）。
+//
+// sqlite 分支不能用 INSERT OR REPLACE：它与 MySQL 的 REPLACE INTO 同义，
+// 都是「先删整行再插入」，cols 里没写到的列会被重置成列默认值（不是保留旧值）。
+// 当前所有调用点都传了全列，所以问题不显形；一旦某张表加了列而写入没跟上，
+// 该列会在 sqlite/MySQL 上被静默清零，PG 上却不会——跨库行为不一致最难查。
 func (d Dialect) Upsert(table string, cols []string, keyCols []string) string {
 	colList := strings.Join(d.QuoteAll(cols), ", ")
 	switch d.Driver {
-	case "postgres":
-		phs := make([]string, len(cols))
+	case "mysql":
+		// MySQL 原用 REPLACE INTO：语义是「删除旧行再插入」，会重置自增 id、
+		// 触发 DELETE 触发器，并把未列出的列重置为默认值。改用
+		// INSERT .. ON DUPLICATE KEY UPDATE，只更新指定列，与 SQLite/PG 语义一致。
+		qs := make([]string, len(cols))
 		for i := range cols {
-			phs[i] = fmt.Sprintf("$%d", i+1)
+			qs[i] = "?"
 		}
 		var sets []string
 		for _, c := range cols {
 			if isKeyCol(c, keyCols) {
 				continue
 			}
-			sets = append(sets, fmt.Sprintf("%s=EXCLUDED.%s", d.Quote(c), d.Quote(c)))
+			sets = append(sets, fmt.Sprintf("%s=VALUES(%s)", d.Quote(c), d.Quote(c)))
+		}
+		if len(sets) == 0 {
+			// 全是键列：退化为无操作更新，保证语法合法
+			k := d.Quote(keyCols[0])
+			sets = append(sets, k+"="+k)
+		}
+		return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s",
+			table, colList, strings.Join(qs, ", "), strings.Join(sets, ", "))
+	default:
+		// sqlite / postgres：均用 ON CONFLICT ... DO UPDATE（标准 UPSERT），
+		// 只是占位符不同（sqlite 用 ?，PG 用 $N）。
+		phs := make([]string, len(cols))
+		for i := range cols {
+			if d.Driver == "postgres" {
+				phs[i] = fmt.Sprintf("$%d", i+1)
+			} else {
+				phs[i] = "?"
+			}
+		}
+		var sets []string
+		for _, c := range cols {
+			if isKeyCol(c, keyCols) {
+				continue
+			}
+			sets = append(sets, fmt.Sprintf("%s=excluded.%s", d.Quote(c), d.Quote(c)))
+		}
+		if len(sets) == 0 {
+			k := d.Quote(keyCols[0])
+			sets = append(sets, k+"=excluded."+k)
 		}
 		return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (%s) DO UPDATE SET %s",
 			table, colList, strings.Join(phs, ", "), strings.Join(d.QuoteAll(keyCols), ", "), strings.Join(sets, ", "))
-	default:
-		// sqlite / mysql 均使用 ? 占位符
-		qs := make([]string, len(cols))
-		for i := range cols {
-			qs[i] = "?"
-		}
-		if d.Driver == "mysql" {
-			// MySQL 原用 REPLACE INTO：语义是「删除旧行再插入」，会重置自增 id、
-			// 触发 DELETE 触发器，并把未列出的列重置为默认值。改用
-			// INSERT .. ON DUPLICATE KEY UPDATE，只更新指定列，与 SQLite/PG 语义一致。
-			var sets []string
-			for _, c := range cols {
-				if isKeyCol(c, keyCols) {
-					continue
-				}
-				sets = append(sets, fmt.Sprintf("%s=VALUES(%s)", d.Quote(c), d.Quote(c)))
-			}
-			if len(sets) == 0 {
-				// 全是键列：退化为无操作更新，保证语法合法
-				k := d.Quote(keyCols[0])
-				sets = append(sets, k+"="+k)
-			}
-			return fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s) ON DUPLICATE KEY UPDATE %s",
-				table, colList, strings.Join(qs, ", "), strings.Join(sets, ", "))
-		}
-		return fmt.Sprintf("INSERT OR REPLACE INTO %s (%s) VALUES (%s)", table, colList, strings.Join(qs, ", "))
 	}
 }
 

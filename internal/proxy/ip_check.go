@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"warden/internal/config"
 	"warden/internal/util"
 )
 
@@ -204,6 +205,55 @@ func (c *IPRegionChecker) isBlockedBy(ip string, blockForeign, blockCloud bool) 
 // isBlocked 默认同时启用国外与云厂商拦截（供测试/兼容使用）
 func (c *IPRegionChecker) isBlocked(ip string) (bool, string) {
 	return c.isBlockedBy(ip, true, true)
+}
+
+// 归属判定的三种动作。regionPass 为零值，便于 `if action != regionPass` 判定。
+const (
+	regionPass      = ""
+	regionChallenge = "challenge"
+	regionBlock     = "block"
+)
+
+// isPublicIPv6 判断是否为公网 IPv6 地址。
+// xdb 归属库仅覆盖 IPv4，IPv6 无法做归属判定，因此需要独立策略。
+func isPublicIPv6(ip string) bool {
+	pip := net.ParseIP(ip)
+	if pip == nil || pip.To4() != nil {
+		return false // 非法地址或 IPv4（含 IPv4-mapped IPv6）
+	}
+	return !isNonPublicIP(pip)
+}
+
+// ipv6Action 按策略返回公网 IPv6 的处置动作与原因。
+// 非公网地址（私有/回环/链路本地/组播/未指定）与 IPv4 一律返回 regionPass，
+// 与 IPv4 侧"非公网直接放行"的语义保持一致。
+func ipv6Action(ip, policy string) (string, string) {
+	if !isPublicIPv6(ip) {
+		return regionPass, ""
+	}
+	switch policy {
+	case config.IPv6PolicyBlock:
+		return regionBlock, "ipv6:block"
+	case config.IPv6PolicyChallenge:
+		return regionChallenge, "ipv6:challenge"
+	default:
+		return regionPass, ""
+	}
+}
+
+// regionAction 汇总 IP 归属判定：公网 IPv6 按 ipv6_policy 处置，IPv4 走 xdb 归属库。
+// 顺序原因：IPv6 判定不依赖 xdb（库缺失或加载失败时策略仍需生效），故先判定。
+func (h *CCDefenseHandler) regionAction(ip string) (string, string) {
+	if action, reason := ipv6Action(ip, h.ipv6Policy); action != regionPass {
+		return action, reason
+	}
+	if h.ipChecker == nil || (!h.blockForeign && !h.blockCloud) {
+		return regionPass, ""
+	}
+	if blocked, reason := h.ipChecker.isBlockedBy(ip, h.blockForeign, h.blockCloud); blocked {
+		return regionBlock, reason
+	}
+	return regionPass, ""
 }
 
 // isNonPublicIP 判断是否为非公网地址：私有、回环、链路本地、组播、未指定。

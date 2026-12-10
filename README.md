@@ -91,7 +91,7 @@
 ### 🚫 黑白名单
 
 - IP 白名单（CIDR）直通、IP 黑名单直接拦截；
-- URL 白名单 / 黑名单，支持正则。
+- URL 白名单 / 黑名单：路径规范化（折叠 `..` 与重复斜杠，防 `/x/../admin` 绕过）后的**前缀匹配**，不是正则。
 
 ### 🌐 多站点反向代理
 
@@ -293,7 +293,7 @@ warden/
 
 ### 环境要求
 
-- **Go 1.23+**（`go.mod` 声明 `go 1.23.0`）
+- **Go 1.24+**（`go.mod` 声明 `go 1.24.0`；用 1.23 工具链需开启 `GOTOOLCHAIN=auto` 自动获取工具链）
 - Windows 10/11 或 Windows Server 2016+，或任意 Linux 发行版
 - 无需 cgo / 无需数据库服务（SQLite 为纯 Go 实现，随程序内置）
 
@@ -385,8 +385,8 @@ curl -I  http://127.0.0.1:81/        # 应转发到后端
 | `attack_log_retain_days` | int | `90` | 攻击日志保留天数 |
 | `block_requests` | bool | `true` | 频率限制命中时是否直接拦截（false 则仅记录） |
 | `block_page` | string | — | 自定义拦截页面 HTML |
-| `url_allowlist` | string[] | `[]` | URL 白名单（正则） |
-| `url_blocklist` | string[] | `[]` | URL 黑名单（正则） |
+| `url_allowlist` | string[] | `[]` | URL 白名单（规范化后**前缀匹配**，非正则；命中跳过限流/CC，但仍过 WAF） |
+| `url_blocklist` | string[] | `[]` | URL 黑名单（规范化后**前缀匹配**，非正则） |
 | `trusted_proxies` | string[] | `[]` | 可信反向代理（CIDR 或单个 IP）。同机 nginx 无需配置，详见[真实客户端 IP](#-真实客户端-iptrusted_proxies--trust_local_proxy)。**可在管理后台「基本设置」页配置**，保存时校验非法/全网段条目 |
 | `trust_local_proxy` | bool | `true` | 是否信任本机回环（`127.0.0.0/8`、`::1`）转发的 XFF/X-Real-IP。容器部署建议设为 `false` |
 | `tls` | object | — | HTTPS/TLS（v1.1.0）：`{enabled, cert_file, key_file, acme, acme_domains[], acme_email, acme_dir, acme_staging, http_listen}`。默认关闭；开启后 `listen` 改为 `:443`，详见[方案 E](#方案-ehttpstls-内置手动证书--acme-自动证书) |
@@ -423,10 +423,10 @@ curl -I  http://127.0.0.1:81/        # 应转发到后端
 | `pow.difficulty_min` / `pow.difficulty_max` | `12` / `16` | 目标前缀零 bit 数：低风险用 `difficulty_min`、高风险用 `difficulty_max`、中风险取中间值。参考：12bit ≈ 平均 4096 次 SHA-256（浏览器 <100ms 无感），16bit ≈ 65536 次（约 1s），上限 24bit |
 | `pow.ttl_sec` | `60` | 挑战 nonce 有效期（秒）。无状态签发：挑战参数由 `challenge_cookie_key` HMAC 签名并绑定 IP，服务端不存表；过期即拒绝（防重放时间窗） |
 | `pow.silent_difficulty` | `6` | 无感验证档（`silent`）的前缀零 bit 数。6bit ≈ 64 次哈希（<10ms 完全无感）；它主要拦「无 JS 客户端」（curl/requests 类纯脚本），带 JS 的无头浏览器由中/高风险档的 captcha/slider 承担 |
-| `firewall_offender_limit` | `20` | 违规次数阈值 |
+| `firewall_offender_limit` | `10`（仓库 `config.json` 为 `20`） | 违规次数阈值 |
 | `offender_persist_sec` | `60` | **持续违规时长**：与次数阈值同时满足才升级 |
-| `offender_ttl_sec` | `1800` | 违规记录内存保留时长 |
-| `greylist.enabled` | `false` | **挑战失败灰名单递进**（v1.2.0 F8）：开启后，挑战提交失败的 IP 进入递进路径——累计失败 `escalate_after_failures` 次 → 灰名单（限速档，超 `grey_limit_qps` 弹挑战，未超限放行但不参与可信晋升）→ 灰名单内再失败 → 顽固灰名单（必弹挑战）→ 顽固内持续失败且满足违规双条件（`firewall_offender_limit` + `offender_persist_sec`）→ 防火墙封禁候选。每级 TTL 到期自动降级恢复（顽固→灰名单→正常）；挑战通过（grantTrust）立即解除。默认关闭保持既有行为。**平台说明**：违规双条件判定（`ReportOffender` → candidate）全平台生效；实际拉黑规则仅 Windows（netsh），Linux/macOS 下 `firewall_block` 为 no-op（candidate 仅记日志与内存计数），iptables 集成列入后续规划 |
+| `offender_ttl_sec` | `86400`（仓库 `config.json` 为 `1800`） | 违规记录内存保留时长 |
+| `greylist.enabled` | `false` | **挑战失败灰名单递进**（v1.2.0 F8）：开启后，挑战提交失败的 IP 进入递进路径——累计失败 `escalate_after_failures` 次 → 灰名单（限速档，超 `grey_limit_qps` 弹挑战，未超限放行但不参与可信晋升）→ 灰名单内再失败 → 顽固灰名单（必弹挑战）→ 顽固内持续失败且满足违规双条件（`firewall_offender_limit` + `offender_persist_sec`）→ 防火墙封禁候选。每级 TTL 到期自动降级恢复（顽固→灰名单→正常）；挑战通过（grantTrust）立即解除。默认关闭保持既有行为。**平台说明**：违规双条件判定（`ReportOffender` → candidate）全平台生效；实际拉黑规则在 Windows（netsh 批量规则）与 Linux（`ipset` + `iptables`，v1.3.0 F16 起，需 root/CAP_NET_ADMIN，无权限自动降级为仅日志）下生效；macOS 等其他平台 `firewall_block` 仍为 no-op（candidate 仅记日志与内存计数） |
 | `greylist.grey_limit_qps` | `5` | 灰名单（限速档）每 IP 请求速率上限 |
 | `greylist.grey_ttl_sec` | `3600` | 灰名单档 TTL（秒）；顽固灰名单档为其 2 倍 |
 | `greylist.escalate_after_failures` | `3` | 各档位内升级所需连续失败次数 |
@@ -454,6 +454,7 @@ curl -I  http://127.0.0.1:81/        # 应转发到后端
 | `ip_blacklist.enabled` / `cidrs` | `false` / `[]` | IP 黑名单，命中拦截 |
 | `ip_check.block_foreign` | `true` | 拦截国外 IP |
 | `ip_check.block_cloud` | `true` | 拦截云厂商/IDC IP |
+| `ip_check.ipv6_policy` | `pass` | **公网 IPv6 的处置策略**（v1.4.0）：xdb 库仅覆盖 IPv4，IPv6 无法做归属判定，此前一律静默放行。取值 `pass`（放行，默认，兼容既有行为）/ `challenge`（下发中风险挑战，默认矩阵为点选验证码）/ `block`（直接 403）。非公网地址（私有/回环/链路本地/组播）无论策略一律放行 |
 
 ### `admin` 管理后台
 
@@ -581,7 +582,7 @@ docker compose logs -f warden
 docker compose down         # 停止（卷数据保留）
 ```
 
-- **镜像**：多阶段构建（`golang:1.23-alpine` → `alpine:3.20`），`CGO_ENABLED=0` 纯 Go 编译，
+- **镜像**：多阶段构建（`golang:1.24-alpine` → `alpine:3.20`），`CGO_ENABLED=0` 纯 Go 编译，
   **非 root 用户**运行，内置 `ca-certificates`（告警 Webhook / HTTPS 上游）与 `tzdata`（`TZ` 环境变量切时区）。
 - **默认配置**：容器场景版 `docker/config.json`（与仓库根目录 `config.json` 的区别仅两处：
   `admin.listen` 改为 `0.0.0.0:9090` 以便容器内访问；`trust_local_proxy` 改为 `false` 作为安全默认）。
@@ -589,7 +590,7 @@ docker compose down         # 停止（卷数据保留）
 - **健康检查**：内置 `HEALTHCHECK` 每 30s 探 `/healthz`，`docker compose ps` 即可看到容器健康状态。
 - **构建与多架构**：
   ```powershell
-  .\build.ps1 -DockerBuild -Version 1.1.0          # 本机构建 linux/amd64 镜像
+  .\build.ps1 -DockerBuild -Version 1.4.0          # 本机构建 linux/amd64 镜像
   .\build.ps1 -DockerPush  -Version 1.1.0          # buildx 构建 amd64+arm64 并推送（需登录 registry）
   ```
   版本号经 `-ldflags` 注入，启动日志与管理后台可见。
@@ -717,10 +718,13 @@ systemctl daemon-reload && systemctl enable --now warden
 | 🔒 WAF 规则 | 脚本 UA、扫描器路径/UA、自定义拦截路径 |
 | 🔗 连接限制 | TCP 连接限流 + **Windows 防火墙拦截**开关 |
 | 🌐 代理站点 | 多站点 Host → 上游映射 |
-| 🌐 IP 防护 | IP 白/黑名单、国外/云厂商拦截开关 |
-| 📧 告警通知 | SMTP 与各 IM 机器人配置、发送测试 |
-| 🛡️ 攻击日志 | 攻击事件分页查询与清空（进入该页才轮询） |
+| 🌐 IP 防护 | IP 白/黑名单、国外/云厂商拦截开关、IPv6 处置策略 |
+| 📧 告警通知 | SMTP 与各 IM 机器人配置、发送测试、告警模板一键启用与调参（v1.4.0 F14） |
+| 🧭 调参向导 | 基于运行数据的诊断建议卡片 + 一键应用（v1.4.0 F15） |
+| 🛡️ 攻击日志 | 攻击事件分页查询与清空（进入该页才轮询）、分类下拉过滤 |
+| 📈 攻击报表 | 趋势折线 / 分类饼图 / TOP 排行 + 时间范围切换 + 导出 CSV（v1.4.0 F12） |
 | ✅ 可信 IP | 可信 IP 列表分页浏览 |
+| 🚧 灰名单 | 灰名单档位 / 失败次数 / 到期时间分页浏览（v1.2.0 F8） |
 | 📋 访问日志 | 实时查看访问日志尾部 |
 
 修改配置后页面顶部会出现**"需要重启"**横幅，重启 WAF 后生效。
@@ -755,7 +759,7 @@ systemctl daemon-reload && systemctl enable --now warden
 
 ### 管理 API
 
-所有接口在 `/api/*` 下，默认仅本机可访问：
+所有接口在 `/api/*` 下（`/metrics` 除外），默认仅本机可访问：
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -773,6 +777,16 @@ systemctl daemon-reload && systemctl enable --now warden
 | POST | `/api/alert/test` | 发送测试告警 |
 | GET | `/api/license` | Apache-2.0 许可全文（纯文本） |
 | GET | `/api/notice` | 第三方组件声明（纯文本） |
+| GET | `/api/rules` | 读取在线规则（`coraza_conf` + 动态 `waf_rules`） |
+| PUT | `/api/rules` | 保存规则（先编译验证，再落库并热加载，无需重启） |
+| GET | `/api/grey_ips` | 灰名单（分页，已过期条目过滤） |
+| GET | `/api/alert_templates` | 告警模板列表（默认阈值 + 启用状态） |
+| PUT | `/api/alert_templates` | 保存告警模板（白名单校验，热生效） |
+| GET | `/api/diagnostics` | 调参向导：诊断建议卡片 + 运行摘要 |
+| POST | `/api/diagnostics/apply` | 一键应用诊断建议（ID 白名单） |
+| GET | `/api/reports/attack` | 攻击报表（`range=h24` \| `d7` \| `d30`） |
+| GET | `/api/reports/attack.csv` | 攻击报表 CSV（UTF-8 BOM，上限 50000 行） |
+| GET | `/metrics` | Prometheus 文本格式指标（复用 Basic Auth，v1.4.0 F11） |
 
 ---
 
@@ -796,6 +810,9 @@ systemctl daemon-reload && systemctl enable --now warden
 | `whitelist_pass` | 白名单放行 |
 
 > 拦截总数 = WAF + CC 硬拦截 + 验证码挑战 + 频率限制 + IP 归属 + 防火墙 + 连接丢弃。
+
+其余计数器（无感/滑动/PoW 三态的 `silent_*` / `slider_*` / `pow_*`、后端 5xx 的 `backend_5xx` 等，共 21 项）
+可通过 `GET /metrics`（Prometheus 文本格式）获取完整清单。
 
 ### 日志
 

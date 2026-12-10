@@ -887,6 +887,7 @@ type CCDefenseHandler struct {
 	grey            *greyList            // 挑战失败灰名单递进（v1.2.0 F8）
 	blockForeign    bool
 	blockCloud      bool
+	ipv6Policy      string // 公网 IPv6 处置策略（config.IPv6Policy*）
 	throttle        *logThrottler
 	cfg             config.CCDefenseConfig
 	next            http.Handler
@@ -1021,6 +1022,7 @@ func NewCCDefense(cfg config.CCDefenseConfig, ipCfg config.IPCheckConfig, fw *Fi
 		slide:           newSlideStore(cfg.CaptchaGenMaxPerSec),
 		blockForeign:    ipCfg.BlockForeignEnabled(),
 		blockCloud:      ipCfg.BlockCloudEnabled(),
+		ipv6Policy:      ipCfg.IPv6PolicyOrDefault(),
 		throttle:        newLogThrottler(ccLogThrottleInterval),
 		cfg:             cfg,
 		next:            next,
@@ -1355,17 +1357,21 @@ func (h *CCDefenseHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// IP 归属检测：按开关分别拦截国外 / 云厂商 IP
-	if h.ipChecker != nil && (h.blockForeign || h.blockCloud) {
-		if blocked, reason := h.ipChecker.isBlockedBy(ip, h.blockForeign, h.blockCloud); blocked {
-			if h.throttle.allow("geo:" + ip) {
-				log.Printf("[cc_defense] IP blocked ip=%s reason=%s", ip, reason)
-			}
-			attacklog.Record(ip, r.Host, r.URL.Path, "IP归属", reason)
-			metrics.IPCheckBlocked.Inc()
-			util.DenyConnection(w, http.StatusForbidden, "403 IP 归属受限\n")
+	// IP 归属检测：按开关分别拦截国外 / 云厂商 IP；公网 IPv6 按 ipv6_policy 处置。
+	// IPv6 判定不依赖 ipChecker（xdb 缺失时策略仍需生效），故先于 checker 判定。
+	if action, reason := h.regionAction(ip); action != regionPass {
+		if h.throttle.allow("geo:" + ip) {
+			log.Printf("[cc_defense] IP region action=%s ip=%s reason=%s", action, ip, reason)
+		}
+		attacklog.Record(ip, r.Host, r.URL.Path, "IP归属", reason)
+		if action == regionChallenge {
+			// 计数由 serveChallenge 按实际验证方式统一记录，不计入 ip_check_blocked
+			h.serveChallenge(w, r, ip, ChallengeMid)
 			return
 		}
+		metrics.IPCheckBlocked.Inc()
+		util.DenyConnection(w, http.StatusForbidden, "403 IP 归属受限\n")
+		return
 	}
 
 	// 静态资源直接放行：一篇文章会并发加载大量图片/样式/脚本，

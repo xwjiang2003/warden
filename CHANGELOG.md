@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-10
+
 ### 新增
 
 - **Prometheus 格式指标（v1.4.0 F11）**：新增 `GET /metrics` 端点（admin 端口，复用 Basic Auth），
@@ -55,6 +57,27 @@
     `config_changed` 审计 → 按既有「需重启」流程生效；非法/不可应用 ID 拒绝并返回明确错误；
   - 前端「重新诊断 / 应用此建议 / 全部应用」；单测 6 用例（五规则命中阈值 + 低流量不误报 + 应用赋值断言），
     服务器黑盒验收 API 结构、指标可观测、应用生效、审计与错误路径全 PASS（见 `docs/diagnostics-verify.md`）。
+
+- **IPv6 归属处置策略**：ip2region.xdb 仅覆盖 IPv4，此前 IPv6 客户端在 `classify()` 返回 `ok=false`
+  后被 `isBlockedBy()` 静默放行——开启 `block_foreign` / `block_cloud` 时**所有 IPv6 来源都不受归属策略约束**
+  且无任何日志提示。新增 `ip_check.ipv6_policy`（`pass` / `challenge` / `block`，默认 `pass` 保持兼容）：
+  - 公网 IPv6 按策略处置：`pass` 放行、`challenge` 下发中风险挑战（默认矩阵为点选验证码）、
+    `block` 直接 403；判定结果统一记攻击日志（类型「IP归属」）与 `ip_check_blocked` 指标；
+  - 私有 / 回环 / 链路本地 / 组播等非公网地址无论策略一律放行（与 IPv4 行为一致）；
+  - 首次命中输出限频日志（复用 `logThrottler`），避免 IPv6 高基数刷屏。
+
+### 变更
+
+- **构建链与 go.mod 对齐**：`Dockerfile` 基础镜像 `golang:1.23-alpine` → `golang:1.24-alpine`
+  （go.mod 声明 `go 1.24.0`，1.23 镜像会因版本不足触发 toolchain 下载，无外网/无代理的构建环境直接失败）；
+  构建阶段新增 `ARG GOPROXY`（国内可传 `https://goproxy.cn,direct`）与 `ENV GOTOOLCHAIN=auto` 兜底；
+  `docker-compose.yml` 默认镜像 tag 与 `VERSION` 构建参数 `1.1.0` → `1.4.0`。
+- **版本号定版**：`internal/version.Version` `1.3.0` → `1.4.0`（F11–F15 代码均已落地，本次定版）。
+- **文档与代码对齐**：README 修正 Go 版本要求（1.23+ → 1.24+）、URL 白/黑名单语义（正则 → 规范化后前缀匹配）、
+  Linux iptables 集成的「后续规划」表述（v1.3.0 F16 已实现）、`firewall_offender_limit` / `offender_ttl_sec`
+  默认值（区分代码 `Normalize()` 兜底值与仓库 `config.json` 取值），并补齐 v1.4.0 新增的
+  6 条管理 API（`/metrics`、`/api/reports/attack(.csv)`、`/api/grey_ips`、`/api/alert_templates`、
+  `/api/diagnostics(.apply)`、`/api/rules`）与 3 个后台菜单（调参向导 / 攻击报表 / 灰名单）。
 
 ## [1.3.0] - 2026-10-25
 

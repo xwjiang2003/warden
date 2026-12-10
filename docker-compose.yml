@@ -27,12 +27,12 @@
 
 services:
   warden:
-    image: ${WARDEN_IMAGE:-warden:1.1.0}
+    image: ${WARDEN_IMAGE:-warden:1.4.0}
     build:
       context: .
       dockerfile: Dockerfile
       args:
-        VERSION: ${WARDEN_VERSION:-1.1.0}
+        VERSION: ${WARDEN_VERSION:-1.4.0}
     restart: unless-stopped
     # 直接对外（拓扑 1）。若前置 nginx 走 compose 内网，可删除本段映射
     ports:

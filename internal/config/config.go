@@ -28,6 +28,14 @@ func normalizeChallengeKind(v, def string) string {
 	return def
 }
 
+// 公网 IPv6 的处置策略合法值。
+// xdb 归属库仅覆盖 IPv4，IPv6 无法做归属判定，故单列策略而不沿用 block_foreign。
+const (
+	IPv6PolicyPass      = "pass"      // 放行（默认，兼容既有行为）
+	IPv6PolicyChallenge = "challenge" // 下发中风险挑战
+	IPv6PolicyBlock     = "block"     // 直接 403
+)
+
 // StoreConfig 存储后端（v1.3.0 F17 起支持 MySQL/PG 可选）。
 // SQLite 为默认与首选（零依赖、单文件、备份即拷贝）；MySQL/PG 面向多实例/企业部署。
 type StoreConfig struct {
@@ -152,27 +160,28 @@ func (c *AuditLogConfig) Normalize() {
 // AlertTemplateConfig 单个告警模板的启用状态与阈值覆盖（v1.4.0 F14）。
 // 模板的元信息与默认阈值在 internal/alert/templates.go 定义；此处仅存用户改过的值。
 type AlertTemplateConfig struct {
-	ID         string             `json:"id"`          // 模板标识（flood/block_rule/captcha_rate/backend_down/attack_surge）
-	Enabled    bool               `json:"enabled"`     // 是否启用
-	Thresholds map[string]float64 `json:"thresholds"`  // 覆盖默认阈值（缺省用模板默认值）
+	ID         string             `json:"id"`         // 模板标识（flood/block_rule/captcha_rate/backend_down/attack_surge）
+	Enabled    bool               `json:"enabled"`    // 是否启用
+	Thresholds map[string]float64 `json:"thresholds"` // 覆盖默认阈值（缺省用模板默认值）
 }
 
 // AlertConfig 邮件告警配置
-type AlertConfig struct {	Enabled            bool     `json:"enabled"`
-	SMTPHost           string   `json:"smtp_host"`
-	SMTPPort           int      `json:"smtp_port"`
-	SMTPUsername       string   `json:"smtp_username"`
-	SMTPPassword       string   `json:"smtp_password"`
-	SMTPFrom           string   `json:"smtp_from"`
-	SMTPTLS            bool     `json:"smtp_tls"`
-	To                 []string `json:"to"`
-	CooldownMin        int      `json:"cooldown_min"`
-	BlockRateThreshold float64  `json:"block_rate_threshold"` // 告警拦截率阈值(百分比)
-	WebhookURL         string   `json:"webhook_url"`          // 通用 Webhook
-	DingTalkURL        string   `json:"dingtalk_url"`         // 钉钉机器人
-	WeComURL           string   `json:"wecom_url"`            // 企业微信机器人
-	FeishuURL          string   `json:"feishu_url"`           // 飞书机器人
-	Templates          []AlertTemplateConfig `json:"templates"` // 告警模板列表（F14）
+type AlertConfig struct {
+	Enabled            bool                  `json:"enabled"`
+	SMTPHost           string                `json:"smtp_host"`
+	SMTPPort           int                   `json:"smtp_port"`
+	SMTPUsername       string                `json:"smtp_username"`
+	SMTPPassword       string                `json:"smtp_password"`
+	SMTPFrom           string                `json:"smtp_from"`
+	SMTPTLS            bool                  `json:"smtp_tls"`
+	To                 []string              `json:"to"`
+	CooldownMin        int                   `json:"cooldown_min"`
+	BlockRateThreshold float64               `json:"block_rate_threshold"` // 告警拦截率阈值(百分比)
+	WebhookURL         string                `json:"webhook_url"`          // 通用 Webhook
+	DingTalkURL        string                `json:"dingtalk_url"`         // 钉钉机器人
+	WeComURL           string                `json:"wecom_url"`            // 企业微信机器人
+	FeishuURL          string                `json:"feishu_url"`           // 飞书机器人
+	Templates          []AlertTemplateConfig `json:"templates"`            // 告警模板列表（F14）
 }
 
 func (c *AlertConfig) Normalize() {
@@ -235,10 +244,27 @@ type IPWhitelistConfig struct {
 type IPCheckConfig struct {
 	BlockForeign *bool `json:"block_foreign"` // 缺省 true：拦截国外 IP
 	BlockCloud   *bool `json:"block_cloud"`   // 缺省 true：拦截云厂商/IDC
+	// IPv6Policy 公网 IPv6 的处置策略：pass（缺省）/ challenge / block。
+	// 历史行为是 IPv6 一律静默放行（classify 返回 ok=false → isBlockedBy 放行），
+	// 开启 block_foreign / block_cloud 时 IPv6 来源不受任何约束；此处把它变成显式策略。
+	IPv6Policy string `json:"ipv6_policy"`
 }
 
 func (c *IPCheckConfig) BlockForeignEnabled() bool { return c.BlockForeign == nil || *c.BlockForeign }
 func (c *IPCheckConfig) BlockCloudEnabled() bool   { return c.BlockCloud == nil || *c.BlockCloud }
+
+// IPv6PolicyOrDefault 返回归一化后的 IPv6 策略：空值与非法值均回退 pass。
+// 不改写结构体，避免与其它子配置的 Normalize 语义混用（IPCheck 无需 Normalize）。
+func (c *IPCheckConfig) IPv6PolicyOrDefault() string {
+	switch strings.ToLower(strings.TrimSpace(c.IPv6Policy)) {
+	case IPv6PolicyChallenge:
+		return IPv6PolicyChallenge
+	case IPv6PolicyBlock:
+		return IPv6PolicyBlock
+	default:
+		return IPv6PolicyPass
+	}
+}
 
 type RateLimitConfig struct {
 	Enabled          bool     `json:"enabled"`

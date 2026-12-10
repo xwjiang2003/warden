@@ -862,6 +862,14 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 </el-switch>
               <div class="field-help">拦截阿里云 / 腾讯云 / AWS 等云服务商与机房 IP</div>
             </el-form-item>
+            <el-form-item label="IPv6 处置策略">
+              <el-select v-model="config.ip_check.ipv6_policy" style="width:220px">
+                <el-option label="放行（默认）" value="pass"></el-option>
+                <el-option label="下发中风险挑战" value="challenge"></el-option>
+                <el-option label="直接拦截 403" value="block"></el-option>
+              </el-select>
+              <div class="field-help">归属库仅覆盖 IPv4，IPv6 无法判定归属；此前一律静默放行。私有 / 回环 / 链路本地等非公网地址无论策略均放行</div>
+            </el-form-item>
           </el-form>
         </div>
         <div style="text-align:right;margin-top:8px">
@@ -1168,7 +1176,7 @@ function defaultConfig() {
     url_allowlist: [],
     url_blocklist: [],
     block_page: '',
-    ip_check: { block_foreign: true, block_cloud: true },
+    ip_check: { block_foreign: true, block_cloud: true, ipv6_policy: 'pass' },
     trusted_proxies: [],
     trust_local_proxy: true,
     admin: { enabled: true, listen: '127.0.0.1:9090', username: 'admin', password: '' },
@@ -1466,6 +1474,7 @@ const app = createApp({
         // ip_check 后端为可空指针，null 时按缺省 true 处理，避免开关显示为关但实际仍拦截
         if (config.ip_check.block_foreign == null) config.ip_check.block_foreign = true
         if (config.ip_check.block_cloud == null) config.ip_check.block_cloud = true
+        if (config.ip_check.ipv6_policy == null) config.ip_check.ipv6_policy = 'pass'
         if (config.trusted_proxies == null) config.trusted_proxies = []
         // trust_local_proxy 后端为可空指针，null 表示缺省 true
         if (config.trust_local_proxy == null) config.trust_local_proxy = true

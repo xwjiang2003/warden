@@ -113,7 +113,8 @@
   },
   "ip_check": {
     "block_foreign": true,
-    "block_cloud": true
+    "block_cloud": true,
+    "ipv6_policy": "pass"
   },
   "admin": {
     "enabled": true,

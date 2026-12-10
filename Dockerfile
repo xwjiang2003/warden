@@ -1,24 +1,31 @@
 # syntax=docker/dockerfile:1
 # ============================================================
 # Warden（沃盾）容器镜像 —— 多阶段构建
-# 构建：golang:1.23-alpine（CGO_ENABLED=0，纯 Go 编译，无需 C 工具链）
+# 构建：golang:1.24-alpine（CGO_ENABLED=0，纯 Go 编译，无需 C 工具链）
 # 运行：alpine:3.20（ca-certificates + tzdata），非 root 用户 warden
 #
 # 本地构建（amd64）：
-#   docker build --build-arg VERSION=1.1.0 -t warden:1.1.0 .
+#   docker build --build-arg VERSION=1.4.0 -t warden:1.4.0 .
 # 多架构（linux/amd64 + linux/arm64）推送：
 #   docker buildx build --platform linux/amd64,linux/arm64 \
-#     --build-arg VERSION=1.1.0 -t <registry>/warden:1.1.0 --push .
+#     --build-arg VERSION=1.4.0 -t <registry>/warden:1.4.0 --push .
 # Windows 上可用仓库脚本：.\build.ps1 -DockerBuild / -DockerPush
 # ============================================================
 
-ARG GO_VERSION=1.23-alpine
+# 与 go.mod 的 `go 1.24.0` 对齐：1.23 基础镜像会因版本不足而触发 toolchain 下载，
+# 无外网/无代理的构建环境会直接失败（勿回退到 1.23）
+ARG GO_VERSION=1.24-alpine
 ARG RUNTIME_VERSION=3.20
 
 # ---------- 构建阶段 ----------
 FROM golang:${GO_VERSION} AS builder
 
 ARG VERSION=dev
+# GOPROXY 可按网络环境覆盖（国内：--build-arg GOPROXY=https://goproxy.cn,direct）
+ARG GOPROXY=https://proxy.golang.org,direct
+# GOTOOLCHAIN=auto：go.mod 若声明更高版本，自动获取对应工具链（基础镜像已对齐 1.24，此处仅兜底）
+ENV GOTOOLCHAIN=auto \
+    GOPROXY=${GOPROXY}
 WORKDIR /src
 
 # 依赖层：go.mod / go.sum 不变时命中缓存，避免每次全量下载

@@ -1,0 +1,16 @@
+schema_version: 1
+module_path: support
+title: WAF 支撑子系统（路由/指标/工具/SQL/重启/拦截页/版本）
+scope:
+    - internal/router/
+    - internal/metrics/
+    - internal/util/
+    - internal/sqlutil/
+    - internal/restart/
+    - internal/blockpage/
+    - internal/version/
+source_files: []
+depends_on: []
+related_to:
+    - path: alerting
+    - path: proxy_engine

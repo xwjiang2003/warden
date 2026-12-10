@@ -1,0 +1,13 @@
+schema_version: 1
+module_path: waf_core
+title: WAF 引擎、配置与规则持久化核心
+scope:
+    - internal/waf/
+    - internal/store/
+    - internal/fwstore/
+    - internal/config/
+    - internal/truststore/
+source_files: []
+depends_on: []
+related_to:
+    - path: admin_api

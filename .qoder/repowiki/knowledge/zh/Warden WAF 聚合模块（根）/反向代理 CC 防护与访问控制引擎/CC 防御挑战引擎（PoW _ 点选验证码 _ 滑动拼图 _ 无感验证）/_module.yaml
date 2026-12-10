@@ -1,0 +1,13 @@
+schema_version: 1
+module_path: proxy_engine/challenges
+title: CC 防御挑战引擎（PoW / 点选验证码 / 滑动拼图 / 无感验证）
+scope:
+    - internal/proxy/challenge_kind.go
+    - internal/proxy/challenge_pow.go
+    - internal/proxy/challenge_silent.go
+    - internal/proxy/challenge_slider.go
+    - internal/proxy/captcha.go
+source_files: []
+depends_on: []
+related_to:
+    - path: proxy_engine/cc_defense

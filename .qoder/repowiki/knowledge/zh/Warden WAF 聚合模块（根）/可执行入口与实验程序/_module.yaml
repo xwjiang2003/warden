@@ -1,0 +1,8 @@
+schema_version: 1
+module_path: cmd
+title: 可执行入口与实验程序
+scope:
+    - cmd/
+source_files: []
+depends_on: []
+related_to: []

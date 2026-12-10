@@ -1,0 +1,36 @@
+schema_version: 1
+module_path: ""
+title: Warden WAF 聚合模块（根）
+scope:
+    - README.md
+    - .gitignore
+    - .dockerignore
+    - .gitattributes
+    - Dockerfile
+    - go.mod
+    - go.sum
+    - embed.go
+    - embed_test.go
+    - l12_evidence_test.go
+    - config.json
+    - rules/
+    - web/
+    - docker/
+    - .loadtest/
+    - .claude/
+    - .dsh/
+    - CHANGELOG.md
+    - LICENSE
+    - NOTICE
+    - analyze_access.py
+    - build.ps1
+    - docker-compose.yml
+    - env.bat
+    - install.bat
+    - package.ps1
+    - run.bat
+    - run.sh
+    - set-proxy.bat
+source_files: []
+depends_on: []
+related_to: []

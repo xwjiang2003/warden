@@ -1,0 +1,11 @@
+schema_version: 1
+module_path: proxy_engine/access_control
+title: 反向代理 IP/URL 访问控制中间件
+scope:
+    - internal/proxy/access.go
+    - internal/proxy/ip_check.go
+    - internal/proxy/ip_whitelist.go
+source_files: []
+depends_on: []
+related_to:
+    - path: proxy_engine/cc_defense

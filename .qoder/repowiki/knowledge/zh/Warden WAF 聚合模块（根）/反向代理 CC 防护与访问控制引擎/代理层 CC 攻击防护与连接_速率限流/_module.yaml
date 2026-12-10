@@ -1,0 +1,12 @@
+schema_version: 1
+module_path: proxy_engine/cc_defense
+title: 代理层 CC 攻击防护与连接/速率限流
+scope:
+    - internal/proxy/cc_defense.go
+    - internal/proxy/ratelimit.go
+    - internal/proxy/conn_limit.go
+source_files: []
+depends_on: []
+related_to:
+    - path: proxy_engine/access_control
+    - path: proxy_engine/challenges

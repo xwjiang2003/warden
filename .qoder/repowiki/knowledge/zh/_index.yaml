@@ -1,0 +1,180 @@
+# 知识卡导出索引文件
+schema_version: 1
+locale: zh-CN
+branch: master
+nodes_managed: true
+exported_at: "2026-12-10T11:25:18Z"
+modules:
+    "":
+        dir_name: Warden WAF 聚合模块（根）
+        title: Warden WAF 聚合模块（根）
+        scope:
+            - README.md
+            - .gitignore
+            - .dockerignore
+            - .gitattributes
+            - Dockerfile
+            - go.mod
+            - go.sum
+            - embed.go
+            - embed_test.go
+            - l12_evidence_test.go
+            - config.json
+            - rules/
+            - web/
+            - docker/
+            - .loadtest/
+            - .claude/
+            - .dsh/
+            - CHANGELOG.md
+            - LICENSE
+            - NOTICE
+            - analyze_access.py
+            - build.ps1
+            - docker-compose.yml
+            - env.bat
+            - install.bat
+            - package.ps1
+            - run.bat
+            - run.sh
+            - set-proxy.bat
+        source_files: []
+        children:
+            - admin_api
+            - alerting
+            - cmd
+            - logging
+            - proxy_engine
+            - support
+            - waf_core
+        depends_on: []
+        related_to: []
+    admin_api:
+        dir_name: WAF 管理后台 HTTP API 服务
+        title: WAF 管理后台 HTTP API 服务
+        scope:
+            - internal/admin/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: alerting
+            - path: logging
+            - path: waf_core
+    alerting:
+        dir_name: 告警评估与多渠道通知
+        title: 告警评估与多渠道通知
+        scope:
+            - internal/alert/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: admin_api
+            - path: support
+    cmd:
+        dir_name: 可执行入口与实验程序
+        title: 可执行入口与实验程序
+        scope:
+            - cmd/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to: []
+    logging:
+        dir_name: 访问_攻击_审计日志子系统
+        title: 访问/攻击/审计日志子系统
+        scope:
+            - internal/accesslog/
+            - internal/attacklog/
+            - internal/auditlog/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: admin_api
+            - path: proxy_engine
+    proxy_engine:
+        dir_name: 反向代理 CC 防护与访问控制引擎
+        title: 反向代理 CC 防护与访问控制引擎
+        scope:
+            - internal/proxy/
+        source_files: []
+        children:
+            - proxy_engine/access_control
+            - proxy_engine/cc_defense
+            - proxy_engine/challenges
+        depends_on: []
+        related_to:
+            - path: logging
+            - path: support
+    proxy_engine/access_control:
+        dir_name: 反向代理 IP_URL 访问控制中间件
+        title: 反向代理 IP/URL 访问控制中间件
+        scope:
+            - internal/proxy/access.go
+            - internal/proxy/ip_check.go
+            - internal/proxy/ip_whitelist.go
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: proxy_engine/cc_defense
+    proxy_engine/cc_defense:
+        dir_name: 代理层 CC 攻击防护与连接_速率限流
+        title: 代理层 CC 攻击防护与连接/速率限流
+        scope:
+            - internal/proxy/cc_defense.go
+            - internal/proxy/ratelimit.go
+            - internal/proxy/conn_limit.go
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: proxy_engine/access_control
+            - path: proxy_engine/challenges
+    proxy_engine/challenges:
+        dir_name: CC 防御挑战引擎（PoW _ 点选验证码 _ 滑动拼图 _ 无感验证）
+        title: CC 防御挑战引擎（PoW / 点选验证码 / 滑动拼图 / 无感验证）
+        scope:
+            - internal/proxy/challenge_kind.go
+            - internal/proxy/challenge_pow.go
+            - internal/proxy/challenge_silent.go
+            - internal/proxy/challenge_slider.go
+            - internal/proxy/captcha.go
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: proxy_engine/cc_defense
+    support:
+        dir_name: WAF 支撑子系统（路由_指标_工具_SQL_重启_拦截页_版本）
+        title: WAF 支撑子系统（路由/指标/工具/SQL/重启/拦截页/版本）
+        scope:
+            - internal/router/
+            - internal/metrics/
+            - internal/util/
+            - internal/sqlutil/
+            - internal/restart/
+            - internal/blockpage/
+            - internal/version/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: alerting
+            - path: proxy_engine
+    waf_core:
+        dir_name: WAF 引擎、配置与规则持久化核心
+        title: WAF 引擎、配置与规则持久化核心
+        scope:
+            - internal/waf/
+            - internal/store/
+            - internal/fwstore/
+            - internal/config/
+            - internal/truststore/
+        source_files: []
+        children: []
+        depends_on: []
+        related_to:
+            - path: admin_api

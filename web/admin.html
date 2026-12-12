@@ -1151,7 +1151,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;b
 <script src="vendor/axios.min.js"></script>
 <script src="vendor/echarts.min.js"></script>
 <script>
-const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, watch } = Vue
+const { createApp, ref, reactive, computed, onMounted, onBeforeUnmount, watch, nextTick } = Vue
 const { createRouter, createWebHashHistory } = VueRouter
 
 // API 基础路径
@@ -1777,6 +1777,8 @@ const app = createApp({
       try {
         const { data } = await api.get('/reports/attack', { params: { range: reportRange.value } })
         Object.assign(report, { total: data.total || 0, trend: data.trend || [], categories: data.categories || [], top_ips: data.top_ips || [], top_paths: data.top_paths || [], top_details: data.top_details || [] })
+        // 图表容器由 v-if 渲染，接口快于 DOM 更新时要等一个 tick，否则 repChart 拿不到节点
+        await nextTick()
         renderReportCharts()
       } catch (e) {
         ElementPlus.ElMessage.error('加载报表失败: ' + (e.response?.data?.error || e.message))
@@ -1823,6 +1825,7 @@ const app = createApp({
       repChart('rep-details', pathOpt)
     }
 
+    // 导出当前区间内的攻击日志明细（后端已带 UTF-8 BOM，Excel 可直接打开）
     async function exportReportCSV() {
       try {
         const res = await api.get('/reports/attack.csv', { params: { range: reportRange.value }, responseType: 'blob' })
@@ -1973,7 +1976,8 @@ const app = createApp({
       whitelistCIDRsText, firewallWhitelistCIDRsText, blacklistCIDRsText, urlAllowlistText, urlBlocklistText, alertToText, emailTesting, trustedProxiesText, trustedProxyWarnings,
       pageTitle, blockType, cpuColor, memColor, cpuPercent, memPercent,
       navigate, saveConfig, saveRateLimit, saveWAFRules, addSite, removeSite, restartService, sendTestEmail, loadLogs, loadAttackLogs, clearAttackLogs, attackLogs, attackLogFilter, attackCategories, filteredAttackLogs, alertTemplates, saveAlertTemplates, loadDiagnostics, applyDiagnostic, applyDiagnostics, diagList, diagSummary, diagApplicableCount,
-      categoryType, fmtDetail, loadTrustedIPs, onTrustedPageSize, fmtTime
+      categoryType, fmtDetail, loadTrustedIPs, onTrustedPageSize, fmtTime,
+      report, reportRange, reportRangeLabel, loadReport, exportReportCSV
     }
   }
 })
